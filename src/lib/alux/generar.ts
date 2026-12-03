@@ -5,6 +5,7 @@ export async function cargarParametros(): Promise<ParametrosAlux> {
   const rows = await q<{ clave: string; valor: string }>('select clave, valor from parametros');
   const v = Object.fromEntries(rows.map((r) => [r.clave, Number(r.valor)]));
   const zonas = await q<{ clave: string; min_entre_pickups: number | null }>('select clave, min_entre_pickups from zonas');
+  const marinas = await q<{ nombre: string; lat: number | null; lon: number | null }>('select nombre, lat, lon from marinas');
   return {
     capacidad: v.capacidad_bloque ?? PARAMETROS_BASE.capacidad,
     maxPickups: v.max_pickups ?? PARAMETROS_BASE.maxPickups,
@@ -14,6 +15,8 @@ export async function cargarParametros(): Promise<ParametrosAlux> {
     minEntrePickups: Object.fromEntries(zonas.map((z) => [z.clave, z.min_entre_pickups])),
     anticipacionMin: v.anticipacion_min ?? PARAMETROS_BASE.anticipacionMin,
     toleranciaRetrasoMin: v.tolerancia_retraso_min ?? PARAMETROS_BASE.toleranciaRetrasoMin,
+    desvioMaxKm: v.desvio_max_km ?? PARAMETROS_BASE.desvioMaxKm,
+    marinas: Object.fromEntries(marinas.filter((m) => m.lat != null && m.lon != null).map((m) => [m.nombre, { lat: m.lat!, lon: m.lon! }])),
   };
 }
 
@@ -28,10 +31,11 @@ export async function generarPropuesta(operacionId: number, usuarioId: string) {
     const rows = await c.query<{
       id: number; hotel_id: number | null; hotel: string; zona: string | null; marina_id: number; marina: string;
       hora_tour: string; hora_pickup: string | null; pax: number; infantes: number; minutos: string | null;
+      lat: number | null; lon: number | null; km: string | null;
     }>(
       `select r.id, r.hotel_id, coalesce(h.nombre, r.hotel_texto) hotel, z.clave zona, r.marina_id, m.nombre marina,
               to_char(r.hora_tour, 'HH24:MI') hora_tour, to_char(r.hora_pickup, 'HH24:MI') hora_pickup,
-              r.adultos + r.menores pax, r.infantes, hm.minutos::text minutos
+              r.adultos + r.menores pax, r.infantes, hm.minutos::text minutos, h.lat, h.lon, hm.km::text km
        from reservas r
        join marinas m on m.id = r.marina_id
        left join hoteles h on h.id = r.hotel_id
@@ -45,6 +49,7 @@ export async function generarPropuesta(operacionId: number, usuarioId: string) {
       id: r.id, hotelId: r.hotel_id, hotelNombre: r.hotel, zonaClave: r.zona, marinaId: r.marina_id, marinaNombre: r.marina,
       horaTour: r.hora_tour, horaPickup: r.hora_pickup, pax: Number(r.pax), infantes: Number(r.infantes),
       minutosMarina: r.minutos != null ? Number(r.minutos) : null,
+      lat: r.lat, lon: r.lon, kmMarina: r.km != null ? Number(r.km) : null,
     }));
     const propuesta = proponer(entrada, p);
     const [{ max }] = await c.query<{ max: number }>('select coalesce(max(numero), 0)::int max from transportes where operacion_id = $1', [operacionId]);

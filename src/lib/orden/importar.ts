@@ -1,6 +1,7 @@
 import { q, tx } from '../db';
 import { parsearOrden, type FilaOrden } from './parser';
 import { clasificar, type Catalogo, type ReservaClasificada } from './clasificar';
+import { norm } from '../normalize';
 
 export async function cargarCatalogo(): Promise<Catalogo> {
   const alias = new Map<string, number>();
@@ -14,7 +15,9 @@ export async function cargarCatalogo(): Promise<Catalogo> {
   for (const p of await q<{ hotel_id: number; columna_horario_id: number; hora: string }>(
     `select hotel_id, columna_horario_id, to_char(hora, 'HH24:MI') hora from hotel_pickup`,
   )) pickups.set(`${p.hotel_id}:${p.columna_horario_id}`, p.hora);
-  return { alias, productos, pickups };
+  const marinas = new Map<string, number>();
+  for (const m of await q<{ id: number; nombre: string }>('select id, nombre from marinas')) marinas.set(norm(m.nombre), m.id);
+  return { alias, productos, pickups, marinas };
 }
 
 export type ResumenImportacion = {

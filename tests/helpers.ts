@@ -13,7 +13,7 @@ export function catalogoDePrueba() {
   const zonaClave = Object.fromEntries(ZONAS.map(([csv, clave]) => [csv, clave]));
   const alias = new Map<string, number>();
   const pickups = new Map<string, string>();
-  const hoteles = new Map<number, { nombre: string; zona: string; minutos: Record<string, number> }>();
+  const hoteles = new Map<number, { nombre: string; zona: string; minutos: Record<string, number>; km: Record<string, number>; lat: number | null; lon: number | null }>();
   rows.forEach((r, i) => {
     const id = i + 1;
     for (const a of [r['Hotel'], ...String(r['Alias'] || '').split('|')]) if (a.trim()) alias.set(norm(a), id);
@@ -25,12 +25,16 @@ export function catalogoDePrueba() {
       nombre: r['Hotel'],
       zona: zonaClave[r['Zona']],
       minutos: { 'Las Perlas': Number(r['Min a Las Perlas']), 'Punta Norte': Number(r['Min a Punta Norte']) },
+      km: { 'Las Perlas': Number(r['Km a Las Perlas']), 'Punta Norte': Number(r['Km a Punta Norte']) },
+      lat: r['Lat'] ? Number(r['Lat']) : null,
+      lon: r['Lon'] ? Number(r['Lon']) : null,
     });
   });
   const productos = PRODUCTOS.map(([nombre, hora, m, col, nombres], i) => ({
     id: i + 1, nombre, hora, marinaId: m ? marinaId[m] : null, columnaId: colId[col], nombresReporte: nombres.map(norm),
   }));
-  const cat: Catalogo = { alias, productos, pickups };
+  const marinas = new Map(MARINAS.map(([n], i) => [norm(n), i + 1]));
+  const cat: Catalogo = { alias, productos, pickups, marinas };
   const marinaNombre = Object.fromEntries(MARINAS.map(([n], i) => [i + 1, n]));
   return { cat, hoteles, marinaNombre };
 }

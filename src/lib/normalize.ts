@@ -22,12 +22,17 @@ export function minutos(h: string): number {
   return a * 60 + b;
 }
 
-/** Separa "Plus Experience ( 10:00 )" en nombre normalizado y hora. */
-export function parseExcursion(s: string | null | undefined): { nombre: string; nombreNorm: string; hora: string | null } {
+/**
+ * Separa "Plus Experience ( 10:00 )" en nombre normalizado y hora.
+ * Las variantes después de una diagonal ("Plus Experience/ Sin Comida") son el mismo producto para transporte.
+ */
+export function parseExcursion(s: string | null | undefined): { nombre: string; nombreNorm: string; hora: string | null; variante: string | null } {
   const txt = String(s ?? '').trim();
   const m = txt.match(/^(.*?)\(\s*(\d{1,2}:\d{2})\s*\)\s*$/);
-  const nombre = (m ? m[1] : txt).trim();
-  return { nombre, nombreNorm: norm(nombre), hora: m ? hhmm(m[2]) : null };
+  const completo = (m ? m[1] : txt).trim();
+  const [nombre, ...resto] = completo.split('/');
+  const variante = resto.join('/').trim() || null;
+  return { nombre: nombre.trim(), nombreNorm: norm(nombre), hora: m ? hhmm(m[2]) : null, variante };
 }
 
 export function titulo(s: string): string {

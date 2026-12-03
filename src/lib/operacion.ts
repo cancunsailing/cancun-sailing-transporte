@@ -6,9 +6,12 @@ export type ReservaVista = {
   id: number; reserva: string; cliente: string; cupon: string | null; hab: string | null; hotelId: number | null; hotel: string; hotelTexto: string; zona: string | null;
   horaPickup: string | null; adultos: number; menores: number; infantes: number; producto: string; marinaId: number | null;
   marina: string | null; horaTour: string | null; agencia: string; rep: string; nota: string | null; alertas: string[];
-  estado: string; transporteId: number | null; orden: number;
+  estado: string; transporteId: number | null; orden: number; minutosMarina?: number | null;
 };
-export type Parada = { clave: string; hotel: string; zona: string | null; hora: string | null; llegada: string | null; pax: number; infantes: number; reservas: ReservaVista[] };
+export type Parada = {
+  clave: string; hotel: string; zona: string | null; hora: string | null; llegada: string | null; pax: number; infantes: number;
+  minutosMarina: number | null; reservas: ReservaVista[];
+};
 export type TransporteVista = {
   id: number; numero: number; marinaId: number | null; marina: string | null; horaTour: string | null; bloqueado: boolean;
   origen: string; notas: string | null; transportistaId: number | null; transportista: string | null; unidadId: number | null;
@@ -30,9 +33,10 @@ export async function cargarOperacion(fecha: string) {
               to_char(r.hora_pickup,'HH24:MI') hora_pickup, r.adultos, r.menores, r.infantes,
               coalesce(p.nombre || ' ' || to_char(p.hora_salida,'HH24:MI'), r.excursion_texto) producto,
               r.marina_id, m.nombre marina, to_char(r.hora_tour,'HH24:MI') hora_tour, r.agencia, r.rep, r.nota_transporte,
-              r.alertas, r.estado, tr.transporte_id, coalesce(tr.orden, 0) orden
+              r.alertas, r.estado, tr.transporte_id, coalesce(tr.orden, 0) orden, hm.minutos::float minutos_marina
        from reservas r
        left join hoteles h on h.id = r.hotel_id left join zonas z on z.id = h.zona_id
+       left join hotel_marina hm on hm.hotel_id = r.hotel_id and hm.marina_id = r.marina_id
        left join productos p on p.id = r.producto_id left join marinas m on m.id = r.marina_id
        left join transporte_reservas tr on tr.reserva_id = r.id
        where r.operacion_id = $1 order by r.hora_pickup nulls last, r.id`,
@@ -45,6 +49,7 @@ export async function cargarOperacion(fecha: string) {
     marinaId: r.marina_id as number | null, marina: r.marina as string | null, horaTour: r.hora_tour as string | null,
     agencia: r.agencia as string, rep: r.rep as string, nota: r.nota_transporte as string | null, alertas: (r.alertas as string[]) ?? [],
     estado: r.estado as string, transporteId: r.transporte_id as number | null, orden: r.orden as number,
+    minutosMarina: r.minutos_marina as number | null,
   })) as ReservaVista[];
 
   const ts = await q<Record<string, unknown>>(
@@ -60,7 +65,10 @@ export async function cargarOperacion(fecha: string) {
     for (const r of rs) {
       const clave = r.hotelId ? String(r.hotelId) : r.hotelTexto;
       let p = paradas.find((x) => x.clave === clave);
-      if (!p) { p = { clave, hotel: r.hotel, zona: r.zona, hora: r.horaPickup, llegada: null, pax: 0, infantes: 0, reservas: [] }; paradas.push(p); }
+      if (!p) {
+        p = { clave, hotel: r.hotel, zona: r.zona, hora: r.horaPickup, llegada: null, pax: 0, infantes: 0, minutosMarina: r.minutosMarina ?? null, reservas: [] };
+        paradas.push(p);
+      }
       p.reservas.push(r);
       p.pax += r.adultos + r.menores;
       p.infantes += r.infantes;
@@ -75,7 +83,7 @@ export async function cargarOperacion(fecha: string) {
     if (paradas.length > 4) alertas.push(`${paradas.length} pick ups`);
     if (rs.some((r) => r.marinaId !== t.marina_id || r.horaTour !== t.hora_tour)) alertas.push('Mezcla marina u horario distinto');
     if (paradas.some((p, i) => i > 0 && p.hora && paradas[i - 1].hora && p.hora < paradas[i - 1].hora!)) alertas.push('Orden de pick ups fuera de horario');
-    const plan = planHorario(paradas.map((p) => ({ horaPickup: p.hora, zona: p.zona ? claveZona[p.zona] : null })), params);
+    const plan = planHorario(paradas.map((p) => ({ horaPickup: p.hora, zona: p.zona ? claveZona[p.zona] : null, minutosMarina: p.minutosMarina })), params);
     paradas.forEach((p, i) => { const m = plan.llegadas[i]; p.llegada = m != null ? aHora(m) : null; });
     for (const x of plan.retrasos) {
       alertas.push(`Llega ${x.minutos} min tarde a ${paradas[x.indice].hotel} (tolerancia ${params.toleranciaRetrasoMin})`);
