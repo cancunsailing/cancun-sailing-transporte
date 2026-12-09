@@ -16,7 +16,8 @@
     "user:create": "tsx scripts/create-user.ts",
     "importar": "tsx scripts/importar.ts",
     "exportar": "tsx scripts/exportar-operacion.ts",
-    "proveedores": "tsx scripts/proveedores.ts"
+    "proveedores": "tsx scripts/proveedores.ts",
+    "unique": "tsx scripts/unique.ts"
   },
   "dependencies": {
     "bcryptjs": "2.4.3",

@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
 
-const PUBLICAS = ['/login', '/manifest.webmanifest', '/sw.js', '/icon', '/_next', '/favicon'];
+// /api/unique/sincronizar no usa sesión: la protege su propio secreto (CRON_SECRET)
+const PUBLICAS = ['/login', '/manifest.webmanifest', '/sw.js', '/icon', '/_next', '/favicon', '/api/unique/sincronizar'];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

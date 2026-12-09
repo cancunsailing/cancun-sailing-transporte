@@ -49,6 +49,16 @@ function valores(r: ReservaClasificada) {
 export async function importarOrden(html: string, archivo: string, usuarioId: string): Promise<ResumenImportacion> {
   const orden = parsearOrden(html);
   if (!orden.fecha) throw new Error('No encontré la fecha de la operación en el archivo.');
+  return importarFilas(orden.fecha, orden.filas, archivo, usuarioId);
+}
+
+/**
+ * Importa las reservas de un día venga de donde venga (archivo de la orden o Unique), comparando por número de reserva:
+ * agrega las nuevas, quita las que ya no vienen y saca de su transporte las que cambiaron algo de logística.
+ */
+export async function importarFilas(fecha: string, filas: FilaOrden[], origen: string, usuarioId: string): Promise<ResumenImportacion> {
+  const orden = { fecha, filas };
+  const archivo = origen;
   const cat = await cargarCatalogo();
   const rs = clasificar(orden.filas, cat);
 
@@ -100,7 +110,7 @@ export async function importarOrden(html: string, archivo: string, usuarioId: st
     );
     const porEstado: Record<string, number> = {};
     for (const r of rs) porEstado[r.estado] = (porEstado[r.estado] ?? 0) + 1;
-    return { operacionId, fecha: orden.fecha!, total: rs.length, porEstado, altas, bajas: bajas.length, cambios, conservadas };
+    return { operacionId, fecha: orden.fecha, total: rs.length, porEstado, altas, bajas: bajas.length, cambios, conservadas };
   });
 }
 

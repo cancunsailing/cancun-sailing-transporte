@@ -78,7 +78,7 @@ export type TransportePropuesto = {
   alertas: string[];
 };
 
-type Parada = {
+export type Parada = {
   clave: string;
   reservas: ReservaAlux[];
   pax: number;
@@ -176,6 +176,49 @@ export function lugares(pax: number, infantes: number, p: ParametrosAlux = PARAM
   return pax + Math.max(0, infantes - p.infantesSinLugar);
 }
 
+/** Una parada: las reservas de un mismo hotel (o del mismo texto de hotel si no está en el catálogo). */
+export function crearParada(marina: string, clave: string, list: ReservaAlux[]): Parada {
+  return {
+    clave,
+    reservas: list,
+    pax: list.reduce((a, r) => a + r.pax, 0),
+    infantes: list.reduce((a, r) => a + r.infantes, 0),
+    dm: list[0].minutosMarina ?? 0,
+    minutosMarina: list[0].minutosMarina,
+    horaPickup: list.map((r) => r.horaPickup ?? '99:99').sort()[0],
+    tramo: tramo(marina, list[0].zonaClave),
+    zona: list[0].zonaClave,
+    lat: list[0].lat ?? null,
+    lon: list[0].lon ?? null,
+    km: list[0].kmMarina ?? null,
+  };
+}
+
+/** Dentro de un transporte las paradas van en el orden de sus horas de pick up (son fijas); la distancia a la marina desempata. */
+export const ordenarParadas = (ps: Parada[]) => [...ps].sort((a, b) => a.horaPickup.localeCompare(b.horaPickup) || b.dm - a.dm);
+
+/**
+ * La secuencia en orden de recolección si esas paradas pueden ir juntas hacia su marina: tramos permitidos,
+ * sin regresarse (ni en minutos ni en el mapa) y sin llegar tarde a ningún pick up. Si no pueden, null.
+ */
+export function secuenciaValida(marina: string, ps: Parada[], p: ParametrosAlux): Parada[] | null {
+  const tramos = new Set(ps.map((x) => x.tramo));
+  if (tramos.has('Sin zona')) return null;
+  const permitidos = PERMITIDOS[marina];
+  if (permitidos && !permitidos.some((ok) => [...tramos].every((t) => ok.includes(t)))) return null;
+  const sec = ordenarParadas(ps);
+  // Los tramos lejanos (Sur, Norte, y Zona Hotelera hacia Punta Norte) van antes que los de Cancún: nunca se regresa.
+  const rango = (t: string) => (t === 'Cancún' ? 1 : 0);
+  const coordMarina = p.marinas?.[marina];
+  const desvioMax = p.desvioMaxKm ?? PARAMETROS_BASE.desvioMaxKm ?? 10;
+  const avanza = sec.every(
+    (x, i) =>
+      i === 0 ||
+      (x.dm <= sec[i - 1].dm + p.toleranciaMin && rango(x.tramo) >= rango(sec[i - 1].tramo) && desvioKm(sec[i - 1], x, coordMarina) <= desvioMax),
+  );
+  return avanza && planHorario(sec, p).retrasos.length === 0 ? sec : null;
+}
+
 export function proponer(reservas: ReservaAlux[], p: ParametrosAlux = PARAMETROS_BASE): TransportePropuesto[] {
   const grupos = new Map<string, ReservaAlux[]>();
   // orden estable: el mismo día siempre produce la misma propuesta
@@ -194,7 +237,6 @@ export function proponer(reservas: ReservaAlux[], p: ParametrosAlux = PARAMETROS
   for (const k of claves) {
     const rs = grupos.get(k)!;
     const marina = rs[0].marinaNombre;
-    const permitidos = PERMITIDOS[marina];
 
     // Paradas: una por hotel (o por texto de hotel si no está en el catálogo)
     const porHotel = new Map<string, ReservaAlux[]>();
@@ -203,20 +245,7 @@ export function proponer(reservas: ReservaAlux[], p: ParametrosAlux = PARAMETROS
       if (!porHotel.has(c)) porHotel.set(c, []);
       porHotel.get(c)!.push(r);
     }
-    let paradas: Parada[] = [...porHotel.entries()].map(([clave, list]) => ({
-      clave,
-      reservas: list,
-      pax: list.reduce((a, r) => a + r.pax, 0),
-      infantes: list.reduce((a, r) => a + r.infantes, 0),
-      dm: list[0].minutosMarina ?? 0,
-      minutosMarina: list[0].minutosMarina,
-      horaPickup: list.map((r) => r.horaPickup ?? '99:99').sort()[0],
-      tramo: tramo(marina, list[0].zonaClave),
-      zona: list[0].zonaClave,
-      lat: list[0].lat ?? null,
-      lon: list[0].lon ?? null,
-      km: list[0].kmMarina ?? null,
-    }));
+    let paradas: Parada[] = [...porHotel.entries()].map(([clave, list]) => crearParada(marina, clave, list));
     paradas.sort((a, b) => b.dm - a.dm || a.horaPickup.localeCompare(b.horaPickup));
 
     const vans: Van[] = [];
@@ -257,30 +286,10 @@ export function proponer(reservas: ReservaAlux[], p: ParametrosAlux = PARAMETROS
     }
     paradas = pendientes;
 
-    // Dentro de un transporte las paradas van en el orden de sus horas de pick up del catálogo
-    // (son fijas); la distancia a la marina decide qué paradas quedan de paso.
-    const ordenar = (ps: Parada[]) => [...ps].sort((a, b) => a.horaPickup.localeCompare(b.horaPickup) || b.dm - a.dm);
-    // Los tramos lejanos (Sur, Norte, y Zona Hotelera hacia Punta Norte) van antes que los de Cancún: nunca se regresa.
-    const rango = (t: string) => (t === 'Cancún' ? 1 : 0);
-    const coordMarina = p.marinas?.[marina];
-    const desvioMax = p.desvioMaxKm ?? PARAMETROS_BASE.desvioMaxKm ?? 10;
-    const avanza = (sec: Parada[]) =>
-      sec.every(
-        (x, i) =>
-          i === 0 ||
-          (x.dm <= sec[i - 1].dm + p.toleranciaMin &&
-            rango(x.tramo) >= rango(sec[i - 1].tramo) &&
-            desvioKm(sec[i - 1], x, coordMarina) <= desvioMax),
-      );
+    const ordenar = ordenarParadas;
     const cabe = (v: Van, s: Parada, max: number) =>
       lugares(v.pax + s.pax, v.infantes + s.infantes, p) <= p.capacidad && v.paradas.length < max;
-    const compatible = (v: Van, s: Parada) => {
-      const tramos = new Set([...v.paradas.map((x) => x.tramo), s.tramo]);
-      if (tramos.has('Sin zona')) return false;
-      if (permitidos && !permitidos.some((ok) => [...tramos].every((t) => ok.includes(t)))) return false;
-      const sec = ordenar([...v.paradas, s]);
-      return avanza(sec) && planHorario(sec, p).retrasos.length === 0;
-    };
+    const compatible = (v: Van, s: Parada) => secuenciaValida(marina, [...v.paradas, s], p) !== null;
     const agregar = (v: Van, s: Parada) => {
       v.paradas = ordenar([...v.paradas, s]);
       v.pax += s.pax;

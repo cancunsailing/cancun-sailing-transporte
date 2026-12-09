@@ -4,7 +4,8 @@ import { PERMISOS, puede, requerir } from '@/lib/auth';
 import { cargarOperacion, opcionesAsignacion, type TransporteVista, type ReservaVista } from '@/lib/operacion';
 import { q } from '@/lib/db';
 import { fechaLarga } from '@/lib/fechas';
-import { aprobarOperacion, regenerar, resolverHotel } from '../actions';
+import { aprobarOperacion, moverReserva, regenerar, resolverHotel } from '../actions';
+import { sugerirAcomodo, type OpcionAcomodo } from '@/lib/alux/acomodar';
 import { TarjetaTransporte } from './TarjetaTransporte';
 import { costoPropuesta } from '@/lib/costos-operacion';
 import { pesos } from '@/lib/proveedores';
@@ -29,6 +30,7 @@ export default async function Operacion({ params, searchParams }: { params: { fe
     'select h.id, h.nombre, z.nombre zona from hoteles h join zonas z on z.id = h.zona_id where h.activo order by h.nombre',
   ) : [];
 
+  const acomodo = editar && d.sinAsignar.length ? await sugerirAcomodo(d.op.id) : new Map<number, OpcionAcomodo[]>();
   const marinas = [...new Set(d.transportes.map((t) => t.marina ?? 'Sin marina'))];
   const filtro = searchParams.marina;
   const grupos = new Map<string, TransporteVista[]>();
@@ -113,8 +115,9 @@ export default async function Operacion({ params, searchParams }: { params: { fe
 
       {d.sinAsignar.length > 0 && (
         <section className="tarjeta grid gap-2 border-alerta p-4">
-          <h2 className="font-bold">Reservas sin transporte</h2>
-          <ListaReservas reservas={d.sinAsignar} operacionId={d.op.id} destinos={destinos} editar={editar} />
+          <h2 className="font-bold">Reservas por acomodar</h2>
+          <p className="text-sm text-suave">Las que llegaron o cambiaron después de armar la operación, o a las que les falta el hotel. Alux sugiere dónde caben sin mover lo que ya ajustaron.</p>
+          <ListaReservas reservas={d.sinAsignar} operacionId={d.op.id} destinos={destinos} editar={editar} acomodo={acomodo} />
         </section>
       )}
 
@@ -209,18 +212,48 @@ export default async function Operacion({ params, searchParams }: { params: { fe
   );
 }
 
-function ListaReservas({ reservas, operacionId, destinos, editar }: { reservas: ReservaVista[]; operacionId: number; destinos: { id: number; etiqueta: string }[]; editar: boolean }) {
+function textoOpcion(o: OpcionAcomodo) {
+  const libres = o.lugaresLibres === 0 ? 'queda lleno' : o.lugaresLibres === 1 ? 'queda 1 lugar' : `quedan ${o.lugaresLibres} lugares`;
+  const partes = [o.mismaParada ? 'ya pasa por ese hotel' : `pasa a las ${o.llegada ?? '—'}`, libres];
+  if (o.quintoPickup) partes.push(`${o.pickups} pick ups`);
+  return `Meter en el #${o.numero} · ${partes.join(' · ')}`;
+}
+
+function BotonAcomodo({ reservaId, operacionId, destino, texto, principal }: { reservaId: number; operacionId: number; destino: string; texto: string; principal?: boolean }) {
+  return (
+    <form action={moverReserva}>
+      <input type="hidden" name="reserva_id" value={reservaId} />
+      <input type="hidden" name="operacion_id" value={operacionId} />
+      <input type="hidden" name="destino" value={destino} />
+      <button className={principal ? 'btn-primario text-sm' : 'btn text-sm'}>{texto}</button>
+    </form>
+  );
+}
+
+function ListaReservas({ reservas, operacionId, destinos, editar, acomodo }: { reservas: ReservaVista[]; operacionId: number; destinos: { id: number; etiqueta: string }[]; editar: boolean; acomodo: Map<number, OpcionAcomodo[]> }) {
   return (
     <ul className="grid gap-2">
-      {reservas.map((r) => (
-        <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-linea px-3 py-2 text-sm">
-          <span>
-            <b>{r.hotel || 'Sin hotel'}</b> · {r.cliente} · {r.adultos + r.menores} pax{r.infantes ? ` +${r.infantes} inf` : ''} · {r.producto}
-            {r.alertas.length > 0 && <span className="block text-xs text-alerta">{r.alertas.join(' · ')}</span>}
-          </span>
-          {editar && <MoverReserva reservaId={r.id} operacionId={operacionId} destinos={destinos} actual={null} />}
-        </li>
-      ))}
+      {reservas.map((r) => {
+        const ops = acomodo.get(r.id) ?? [];
+        return (
+          <li key={r.id} className="grid gap-2 rounded border border-linea px-3 py-2 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <b>{r.hotel || 'Sin hotel'}</b> {r.horaPickup && <span className="font-mono text-xs text-suave">{r.horaPickup}</span>} · {r.cliente} · {r.adultos + r.menores} pax{r.infantes ? ` +${r.infantes} inf` : ''} · {r.producto}
+                {r.alertas.length > 0 && <span className="block text-xs text-alerta">{r.alertas.join(' · ')}</span>}
+              </span>
+              {editar && <MoverReserva reservaId={r.id} operacionId={operacionId} destinos={destinos} actual={null} />}
+            </div>
+            {editar && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-suave">{!r.hotelId ? 'Asigna el hotel arriba para que Alux sugiera dónde cabe:' : ops.length ? 'Alux sugiere:' : 'No cabe en ningún transporte de su salida:'}</span>
+                {ops.map((o, i) => <BotonAcomodo key={o.transporteId} reservaId={r.id} operacionId={operacionId} destino={String(o.transporteId)} texto={textoOpcion(o)} principal={i === 0} />)}
+                <BotonAcomodo reservaId={r.id} operacionId={operacionId} destino="nuevo" texto="Transporte nuevo" principal={!ops.length} />
+              </div>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
