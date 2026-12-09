@@ -6,10 +6,12 @@ def norm(s): return re.sub(r'[^A-Z0-9]', '', unicodedata.normalize('NFKD', s).en
 def amin(h):
     m = re.match(r'(\d{1,2}):(\d{2})', h or ''); return int(m.group(1)) * 60 + int(m.group(2)) if m else None
 IVA = 0.16
+# Viajes del equipo cuyo producto en el armado no coincide con la hora a la que salieron (se pasan como argumento: GRUPO=HH:MM)
+RETOUR = dict(a.split('=') for a in sys.argv[2:])
 tv = [v for v in E['viajes'] if not v['charter']]
 def salida(v):
     m = '+'.join(v['marinas']) if v['marinas'] else '?'
-    t = '13:00' if v['grupo'] in ('JG RENT 3', 'LINK SHUTTLE 8.2') else (v['tours'][0] if v['tours'] else '?')
+    t = RETOUR.get(v['grupo']) or (v['tours'][0] if v['tours'] else '?')
     return m, t
 ge = collections.defaultdict(list)
 for v in tv: ge[salida(v)].append(v)
@@ -76,7 +78,8 @@ for v in tv:
             peor = max(peor, lleg - p['hora']); prev = lleg; dmp = dm if dm is not None else dmp
         if peor > 5: motivos.append(f'llega {peor} min después de la hora del cupón')
     if motivos:
-        key = f"{v['grupo']} ({v['chofer']})" if v['grupo'] == 'LETS ROAD 5' else v['grupo']
+        repetido = sum(1 for w in tv if w['grupo'] == v['grupo'] and w['unidad'] != v['unidad'])
+        key = f"{v['grupo']} ({v['chofer']})" if repetido else v['grupo']
         fuera[key] = motivos
 tres = [u['unidad'] for u in E['unidades'] if u['n'] >= 3]
 out = {

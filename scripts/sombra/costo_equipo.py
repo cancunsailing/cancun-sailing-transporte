@@ -4,7 +4,7 @@ A = json.load(open(f'{S}/armado_equipo.json'))['grupos']
 C = json.load(open(f'{S}/catalogo.json'))
 def norm(s): return re.sub(r'[^A-Z0-9]', '', unicodedata.normalize('NFKD', s).encode('ascii', 'ignore').decode().upper())
 PROV = [('BLUE LINE', 'Blue Line'), ('MORMEX', 'Mormex'), ('COUFLO', 'Couflo'), ('TUTTO', 'Tutto il Mondo'), ('JG RENT', 'JG Rent'),
-        ('LETS RENTA', 'Lets Rent'), ('LETS ROAD', 'Lets Rent'), ('ARENAS', 'Arenas Transfer'), ('LINK SHUTTLE', 'Link Shuttle (MADI)'),
+        ('LETS RENTA', 'Lets Rent'), ('LETS RENT', 'Lets Rent'), ('LETS ROAD', 'Lets Rent'), ('ARENAS', 'Arenas Transfer'), ('LINK SHUTTLE', 'Link Shuttle (MADI)'),
         ('OREX', 'Orex'), ('BONY', 'Bony')]
 def proveedor(n):
     for k, v in PROV:

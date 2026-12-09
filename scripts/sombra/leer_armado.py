@@ -1,7 +1,7 @@
 import openpyxl, json, sys, collections, datetime, re
 archivo, salida = sys.argv[1], sys.argv[2]
 wb = openpyxl.load_workbook(archivo, data_only=True)
-ws = wb['OPERACION']
+ws = wb['OPERACION'] if 'OPERACION' in wb.sheetnames else wb.worksheets[0]  # el armado a veces conserva el nombre de la orden
 raros = []
 def v(r,c):
     x=ws.cell(r,c).value
